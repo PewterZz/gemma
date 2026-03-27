@@ -23,10 +23,32 @@ class FrozenDataclass:
   Python raises a `cannot inherit frozen dataclass from a non-frozen one` when
   trying to make a dataclass frozen. This mixin is a workaround to make a
   dataclass frozen and hashable.
+
+  Attribute assignment and deletion are blocked after ``__init__`` completes.
   """
 
-  # TODO(epot): Should also add `__setattr__` and `__del__` guard check, and
-  # decorate the `__init__` only block mutation once initialization is done.
+  def __init_subclass__(cls, **kwargs):
+    super().__init_subclass__(**kwargs)
+    # @dataclasses.dataclass sets __hash__ = None when it generates __eq__.
+    # Restore our __hash__ when the decorator clobbers it.
+    if cls.__dict__.get('__hash__') is None:
+      cls.__hash__ = FrozenDataclass.__hash__
+
+  def __post_init__(self):
+    # Called by the dataclass-generated __init__ after all fields are set.
+    object.__setattr__(self, '_frozen', True)
+
+  def __setattr__(self, name, value):
+    if getattr(self, '_frozen', False):
+      raise dataclasses.FrozenInstanceError(
+          'cannot assign to field ' + repr(name)
+      )
+    object.__setattr__(self, name, value)
+
+  def __delattr__(self, name):
+    raise dataclasses.FrozenInstanceError(
+        'cannot delete field ' + repr(name)
+    )
 
   def __eq__(self, other):
     if other.__class__ is self.__class__:
